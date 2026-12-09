@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cervezas-app-v1.4.0';
+const CACHE_NAME = 'cervezas-app-v1.5.0';
 const STATIC_ASSETS = [
   './',
   './index.html',
