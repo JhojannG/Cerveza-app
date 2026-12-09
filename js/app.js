@@ -16,7 +16,53 @@ class AppController {
     this.incomeMode = 'jabas';
     this.jabaFactor = 12;
 
+    // Caja y Cuentas: 'day' (un día) o 'multi' (semana / días marcados)
+    this.cajaMode = 'day';
+    const now = new Date();
+    this.calendarYear = now.getFullYear();
+    this.calendarMonth = now.getMonth();
+    this.selectedDates = this.getWeekDates(0);
+
     this.init();
+  }
+
+  formatYMD(dateObj) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  getWeekDates(weekOffset = 0) {
+    const now = new Date();
+    const dayOfWeek = now.getDay(); // 0=Dom, 1=Lun...
+    const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMonday + (weekOffset * 7), 12, 0, 0);
+    const dates = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i, 12, 0, 0);
+      dates.push(this.formatYMD(d));
+    }
+    return dates;
+  }
+
+  getLastNDaysDates(n = 7) {
+    const now = new Date();
+    const dates = [];
+    for (let i = n - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i, 12, 0, 0);
+      dates.push(this.formatYMD(d));
+    }
+    return dates;
+  }
+
+  getMonthDates(year, month) {
+    const totalDays = new Date(year, month + 1, 0).getDate();
+    const dates = [];
+    for (let day = 1; day <= totalDays; day++) {
+      dates.push(this.formatYMD(new Date(year, month, day, 12, 0, 0)));
+    }
+    return dates;
   }
 
   init() {
@@ -1039,40 +1085,189 @@ class AppController {
   }
 
   // ========================================================
-  // TAB 2: CAJA Y DÍA (Cuadre exacto)
+  // TAB 2: CAJA Y DÍA (Cuadre diario, semanal o por días marcados)
   // ========================================================
+  renderCajaCalendar(todayStr, salesByDate) {
+    const monthNames = [
+      'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+      'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+    ];
+    const selectedSet = new Set(this.selectedDates);
+    const firstOfMonth = new Date(this.calendarYear, this.calendarMonth, 1, 12, 0, 0);
+    const totalDays = new Date(this.calendarYear, this.calendarMonth + 1, 0).getDate();
+    const startOffset = (firstOfMonth.getDay() + 6) % 7; // Lunes = 0
+
+    let cellsHtml = '';
+    for (let i = 0; i < startOffset; i++) {
+      cellsHtml += `<div class="h-11"></div>`;
+    }
+
+    for (let day = 1; day <= totalDays; day++) {
+      const dateStr = this.formatYMD(new Date(this.calendarYear, this.calendarMonth, day, 12, 0, 0));
+      const isSelected = selectedSet.has(dateStr);
+      const isToday = dateStr === todayStr;
+      const daySales = salesByDate[dateStr];
+      const hasSales = Boolean(daySales && daySales.count > 0);
+
+      let cellClasses = 'bg-slate-900/90 text-slate-200 border border-slate-800 hover:border-slate-600';
+      if (isSelected) {
+        cellClasses = 'bg-amber-500 text-slate-950 font-black border-2 border-amber-300 shadow-md glow-gold';
+      } else if (isToday) {
+        cellClasses = 'bg-slate-800/90 text-white border-2 border-emerald-400/70 font-black';
+      }
+
+      cellsHtml += `
+        <button 
+          type="button"
+          data-toggle-date="${dateStr}"
+          class="relative h-11 rounded-xl flex flex-col items-center justify-center touch-press transition-colors ${cellClasses}"
+          title="${dateStr}${hasSales ? ` • ${store.formatCurrency(daySales.totalSold)}` : ''}"
+        >
+          <span class="text-xs leading-none ${isSelected ? 'font-black' : 'font-bold'}">${day}</span>
+          ${hasSales ? `
+            <span class="mt-1 w-1.5 h-1.5 rounded-full ${isSelected ? 'bg-slate-950' : 'bg-emerald-400'}"></span>
+          ` : `
+            <span class="mt-1 w-1.5 h-1.5 opacity-0"></span>
+          `}
+          ${isSelected ? `
+            <span class="absolute top-0.5 right-1 text-[9px] font-black leading-none text-slate-950">✓</span>
+          ` : ''}
+        </button>
+      `;
+    }
+
+    return `
+      <div class="space-y-3 pt-1">
+        <!-- Presets rápidos -->
+        <div class="grid grid-cols-3 gap-1.5">
+          <button type="button" id="btn-preset-this-week" class="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-400 font-black text-[11px] border border-slate-700 touch-press">
+            Esta semana
+          </button>
+          <button type="button" id="btn-preset-prev-week" class="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px] border border-slate-700 touch-press">
+            Sem. pasada
+          </button>
+          <button type="button" id="btn-preset-last7" class="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px] border border-slate-700 touch-press">
+            Últimos 7d
+          </button>
+          <button type="button" id="btn-preset-month" class="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px] border border-slate-700 touch-press">
+            Todo el mes
+          </button>
+          <button type="button" id="btn-preset-with-sales" class="py-2 px-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 font-bold text-[11px] border border-emerald-500/30 touch-press">
+            Con ventas
+          </button>
+          <button type="button" id="btn-preset-clear" class="py-2 px-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-300 font-bold text-[11px] border border-red-500/25 touch-press">
+            Limpiar
+          </button>
+        </div>
+
+        <!-- Navegador de mes -->
+        <div class="flex items-center justify-between bg-slate-950/70 px-3 py-2 rounded-xl border border-slate-800">
+          <button type="button" id="btn-cal-prev-month" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-xs touch-press">
+            ◀
+          </button>
+          <span class="text-xs font-black text-white uppercase tracking-wide">
+            ${monthNames[this.calendarMonth]} ${this.calendarYear}
+          </span>
+          <button type="button" id="btn-cal-next-month" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-xs touch-press">
+            ▶
+          </button>
+        </div>
+
+        <!-- Encabezado días de la semana -->
+        <div class="grid grid-cols-7 gap-1.5 text-center text-[10px] font-black text-slate-400 uppercase">
+          <span>L</span><span>M</span><span>X</span><span>J</span><span>V</span><span>S</span><span>D</span>
+        </div>
+
+        <!-- Cuadrícula de días marcables -->
+        <div class="grid grid-cols-7 gap-1.5">
+          ${cellsHtml}
+        </div>
+
+        <div class="flex items-center justify-between text-[10px] text-slate-400 pt-1 px-0.5">
+          <span class="flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>
+            Día con ventas
+          </span>
+          <span>Toca los días para sumar a la cuenta</span>
+        </div>
+      </div>
+    `;
+  }
+
   renderCajaTab() {
-    const metrics = store.getDailyMetrics();
+    const isMulti = this.cajaMode === 'multi';
     const todayStr = store.getTodayDateString();
     const isToday = store.state.selectedDate === todayStr;
-    const summaryText = store.generateWhatsAppSummary(store.state.selectedDate);
+    const metrics = isMulti
+      ? store.getMetricsForDates(this.selectedDates)
+      : store.getDailyMetrics();
+    const summaryTarget = isMulti ? this.selectedDates : store.state.selectedDate;
+    const summaryText = store.generateWhatsAppSummary(summaryTarget);
+    const salesByDate = isMulti ? store.getSalesSummaryByDate() : {};
 
     return `
       <div class="space-y-4">
-        <!-- Date Selector Header (Spacious & Touch-Friendly on iPhone) -->
-        <div class="ios-card-glass p-3.5 rounded-2xl border border-slate-800 space-y-2.5">
-          <div class="flex items-center justify-between">
-            <div class="text-xs text-slate-400 font-black uppercase tracking-wider">CUADRE DE CAJA:</div>
-            <div class="font-black text-white text-sm sm:text-base flex items-center gap-2">
-              <span>📅 ${isToday ? 'Hoy' : store.state.selectedDate}</span>
-              ${isToday ? '<span class="text-[10px] bg-emerald-500/20 text-emerald-400 px-2.5 py-0.5 rounded-full font-black border border-emerald-500/30">En curso</span>' : ''}
-            </div>
+        <!-- Mode Switcher & Date Selector Card -->
+        <div class="ios-card-glass p-3.5 rounded-2xl border border-slate-800 space-y-3">
+          <!-- Mode Segmented Control -->
+          <div class="grid grid-cols-2 gap-1.5 p-1 bg-slate-950/90 rounded-2xl border border-slate-800">
+            <button 
+              type="button"
+              data-caja-mode="day"
+              class="py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 touch-press transition-colors ${
+                !isMulti
+                  ? 'bg-amber-500 text-slate-950 shadow-md glow-gold'
+                  : 'text-slate-400 hover:text-white'
+              }"
+            >
+              <span>📅</span> Por Día
+            </button>
+            <button 
+              type="button"
+              data-caja-mode="multi"
+              class="py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 touch-press transition-colors ${
+                isMulti
+                  ? 'bg-amber-500 text-slate-950 shadow-md glow-gold'
+                  : 'text-slate-400 hover:text-white'
+              }"
+            >
+              <span>📆</span> Semana / Días
+            </button>
           </div>
 
-          <div class="grid grid-cols-5 gap-2 pt-1">
-            <button id="btn-date-prev" class="col-span-1 py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-xs touch-press border border-slate-700 text-center">
-              ← Ayer
-            </button>
-            <button id="btn-date-today" class="col-span-1 py-2.5 px-2 rounded-xl ${isToday ? 'bg-amber-500 text-slate-950 font-black glow-gold' : 'bg-slate-800 text-slate-200'} text-xs font-black touch-press border border-slate-700 text-center">
-              Hoy
-            </button>
-            <input 
-              type="date" 
-              id="input-date-picker" 
-              value="${store.state.selectedDate}"
-              class="col-span-3 bg-slate-900 text-white font-black text-xs px-3 py-2.5 rounded-xl border border-slate-700 cursor-pointer min-h-[42px] focus:outline-none focus:border-amber-400"
-            />
-          </div>
+          ${!isMulti ? `
+            <div class="flex items-center justify-between">
+              <div class="text-xs text-slate-400 font-black uppercase tracking-wider">CUADRE DE CAJA:</div>
+              <div class="font-black text-white text-sm sm:text-base flex items-center gap-2">
+                <span>📅 ${isToday ? 'Hoy' : store.state.selectedDate}</span>
+                ${isToday ? '<span class="text-[10px] bg-emerald-500/20 text-emerald-400 px-2.5 py-0.5 rounded-full font-black border border-emerald-500/30">En curso</span>' : ''}
+              </div>
+            </div>
+
+            <div class="grid grid-cols-5 gap-2">
+              <button id="btn-date-prev" class="col-span-1 py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-black text-xs touch-press border border-slate-700 text-center">
+                ← Ayer
+              </button>
+              <button id="btn-date-today" class="col-span-1 py-2.5 px-2 rounded-xl ${isToday ? 'bg-amber-500 text-slate-950 font-black glow-gold' : 'bg-slate-800 text-slate-200'} text-xs font-black touch-press border border-slate-700 text-center">
+                Hoy
+              </button>
+              <input 
+                type="date" 
+                id="input-date-picker" 
+                value="${store.state.selectedDate}"
+                class="col-span-3 bg-slate-900 text-white font-black text-xs px-3 py-2.5 rounded-xl border border-slate-700 cursor-pointer min-h-[42px] focus:outline-none focus:border-amber-400"
+              />
+            </div>
+          ` : `
+            <div class="flex items-center justify-between">
+              <div class="text-xs text-slate-400 font-black uppercase tracking-wider">DÍAS A CONTABILIZAR:</div>
+              <span class="text-xs bg-amber-500/20 text-amber-300 px-2.5 py-0.5 rounded-full font-black border border-amber-500/30">
+                ${metrics.daysCount} ${metrics.daysCount === 1 ? 'día marcado' : 'días marcados'}
+              </span>
+            </div>
+
+            ${this.renderCajaCalendar(todayStr, salesByDate)}
+          `}
         </div>
 
         <!-- 3 Main Summary Cards -->
@@ -1080,7 +1275,7 @@ class AppController {
           <div class="bg-slate-900/90 p-3 rounded-2xl border border-slate-800">
             <div class="text-[10px] text-slate-400 font-extrabold uppercase">TOTAL VENDIDO</div>
             <div class="text-xl font-black text-amber-400 mt-1">${store.formatCurrency(metrics.totalSold)}</div>
-            <div class="text-[10px] text-slate-500 mt-0.5">${metrics.salesCount} ventas</div>
+            <div class="text-[10px] text-slate-500 mt-0.5">${metrics.salesCount} ventas${isMulti ? ` • ${metrics.daysCount} d.` : ''}</div>
           </div>
 
           <div class="bg-slate-900/90 p-3 rounded-2xl border border-emerald-500/30 glow-emerald">
@@ -1103,7 +1298,7 @@ class AppController {
               <span>💵</span> DESGLOSE PARA CUADRAR CAJA
             </h3>
             <span class="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded-full">
-              Fórmula de cierre
+              ${isMulti ? 'Total marcado' : 'Fórmula de cierre'}
             </span>
           </div>
 
@@ -1136,17 +1331,61 @@ class AppController {
           </div>
         </div>
 
-        <!-- Reporte Diario para WhatsApp (Listo para enviar a Manta) -->
+        ${isMulti && metrics.daysCount > 0 ? `
+          <!-- Desglose Día por Día de los Días Marcados -->
+          <div class="ios-card-glass p-3.5 rounded-2xl border border-slate-800 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs uppercase font-black tracking-wider text-slate-300 flex items-center gap-1.5">
+                <span>📊</span> DETALLE POR DÍA MARCADO
+              </h3>
+              <span class="text-[10px] text-slate-400 font-bold">${metrics.daysCount} días</span>
+            </div>
+
+            <div class="space-y-1.5 max-h-56 overflow-y-auto no-scrollbar">
+              ${metrics.dailyBreakdown.map(day => {
+                const hasMov = day.salesCount > 0;
+                return `
+                  <div class="px-3 py-2 rounded-xl bg-slate-950/70 border ${hasMov ? 'border-slate-700' : 'border-slate-800/60 opacity-60'} flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="text-xs font-black text-white">${store.formatDateLabel(day.dateStr, false)}</div>
+                      <div class="text-[10px] text-slate-400">
+                        ${hasMov ? `${day.salesCount} ventas • ${day.totalUnits} cervezas` : 'Sin ventas registradas'}
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-2.5 shrink-0">
+                      <div class="text-right">
+                        <div class="text-sm font-black ${hasMov ? 'text-amber-400' : 'text-slate-500'}">${store.formatCurrency(day.totalSold)}</div>
+                        ${hasMov ? `<div class="text-[10px] text-emerald-400 font-bold">+${store.formatCurrency(day.netProfit)} gan.</div>` : ''}
+                      </div>
+                      <button 
+                        type="button"
+                        data-toggle-date="${day.dateStr}"
+                        class="w-6 h-6 rounded-lg bg-slate-800 hover:bg-red-500/20 text-slate-400 hover:text-red-300 text-[10px] font-black flex items-center justify-center touch-press"
+                        title="Quitar este día de la cuenta"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <!-- Reporte para WhatsApp (Diario o Semanal / Días Marcados) -->
         <div class="ios-card-glass p-4 rounded-2xl border border-emerald-500/40 space-y-3 glow-emerald">
           <div class="flex items-center justify-between">
             <h3 class="text-xs uppercase font-black tracking-wider text-emerald-400 flex items-center gap-1.5">
-              <span>📲</span> REPORTE DEL DÍA PARA WHATSAPP
+              <span>📲</span> ${isMulti ? 'REPORTE DE CUENTAS PARA WHATSAPP' : 'REPORTE DEL DÍA PARA WHATSAPP'}
             </h3>
             <span class="text-[10px] text-slate-400 font-semibold">Listo para enviar a Manta</span>
           </div>
 
           <p class="text-xs text-slate-300">
-            Con un solo toque copia o envía el resumen del día con el dinero en cajón, transferencias y cervezas vendidas.
+            ${isMulti
+              ? 'Copia o envía el consolidado de todos los días que marcaste arriba (ventas, ganancia, efectivo y transferencias).'
+              : 'Con un solo toque copia o envía el resumen del día con el dinero en cajón, transferencias y cervezas vendidas.'}
           </p>
 
           <div class="grid grid-cols-2 gap-2 pt-1">
@@ -1193,7 +1432,7 @@ ${summaryText}
         <div class="space-y-2.5">
           <div class="flex items-center justify-between px-1">
             <h3 class="text-xs uppercase font-black tracking-wider text-slate-400 flex items-center gap-1.5">
-              <span>⏱️</span> HISTORIAL DEL DÍA (${metrics.salesList.length})
+              <span>⏱️</span> ${isMulti ? `HISTORIAL DEL PERÍODO (${metrics.salesList.length})` : `HISTORIAL DEL DÍA (${metrics.salesList.length})`}
             </h3>
             <span class="text-[11px] text-slate-500">Más recientes primero</span>
           </div>
@@ -1201,8 +1440,8 @@ ${summaryText}
           ${metrics.salesList.length === 0 ? `
             <div class="text-center py-10 bg-slate-900/50 rounded-2xl border border-slate-800/80">
               <span class="text-3xl block mb-2">🍺</span>
-              <p class="text-sm font-semibold text-slate-400">No hay ventas registradas en esta fecha</p>
-              <p class="text-xs text-slate-500 mt-1">Las ventas realizadas aparecerán aquí en tiempo real</p>
+              <p class="text-sm font-semibold text-slate-400">${isMulti ? 'No hay ventas en los días marcados' : 'No hay ventas registradas en esta fecha'}</p>
+              <p class="text-xs text-slate-500 mt-1">${isMulti ? 'Marca otros días arriba o cambia de semana/mes' : 'Las ventas realizadas aparecerán aquí en tiempo real'}</p>
             </div>
           ` : `
             <div class="space-y-2">
@@ -1212,9 +1451,6 @@ ${summaryText}
                 if (sale.paymentMethod === 'deuna' || sale.paymentMethod === 'transferencia') {
                   badgeClass = 'bg-sky-500/20 text-sky-400 border-sky-500/30';
                   methodLabel = '📲 Deuna';
-                } else if (sale.paymentMethod === 'fiado') {
-                  badgeClass = sale.isPaid ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-300 border-amber-500/40';
-                  methodLabel = sale.isPaid ? '📋 Fiado (Pagado)' : `📋 Fiado: ${sale.customerName}`;
                 }
 
                 return `
@@ -1222,7 +1458,9 @@ ${summaryText}
                     <div class="flex items-start justify-between">
                       <div>
                         <div class="flex items-center gap-2">
-                          <span class="font-extrabold text-white text-sm">${sale.timeStr}</span>
+                          <span class="font-extrabold text-white text-sm">
+                            ${isMulti ? `${store.formatDateLabel(sale.dateStr, false)} • ` : ''}${sale.timeStr}
+                          </span>
                           <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeClass}">
                             ${methodLabel}
                           </span>
@@ -1269,6 +1507,18 @@ ${summaryText}
   }
 
   attachCajaEvents() {
+    // Mode switcher (Por Día vs Semana / Días)
+    document.querySelectorAll('button[data-caja-mode]').forEach(btn => {
+      btn.onclick = () => {
+        const mode = btn.getAttribute('data-caja-mode');
+        if (mode !== this.cajaMode) {
+          this.cajaMode = mode;
+          store.playTapSound();
+          this.render();
+        }
+      };
+    });
+
     const btnPrev = document.getElementById('btn-date-prev');
     const btnToday = document.getElementById('btn-date-today');
     const inputDate = document.getElementById('input-date-picker');
@@ -1277,10 +1527,7 @@ ${summaryText}
       btnPrev.onclick = () => {
         const curr = new Date(store.state.selectedDate + 'T12:00:00');
         curr.setDate(curr.getDate() - 1);
-        const y = curr.getFullYear();
-        const m = String(curr.getMonth() + 1).padStart(2, '0');
-        const d = String(curr.getDate()).padStart(2, '0');
-        store.state.selectedDate = `${y}-${m}-${d}`;
+        store.state.selectedDate = this.formatYMD(curr);
         store.playTapSound();
         this.render();
       };
@@ -1302,11 +1549,118 @@ ${summaryText}
       };
     }
 
+    // Multi-day calendar & preset controls
+    document.querySelectorAll('button[data-toggle-date]').forEach(btn => {
+      btn.onclick = () => {
+        const dateStr = btn.getAttribute('data-toggle-date');
+        const idx = this.selectedDates.indexOf(dateStr);
+        if (idx >= 0) {
+          this.selectedDates.splice(idx, 1);
+        } else {
+          this.selectedDates.push(dateStr);
+          this.selectedDates.sort();
+        }
+        store.playTapSound();
+        this.render();
+      };
+    });
+
+    const setMultiPreset = (datesArr) => {
+      this.selectedDates = Array.from(new Set(datesArr)).sort();
+      store.playTapSound();
+      this.render();
+    };
+
+    const btnThisWeek = document.getElementById('btn-preset-this-week');
+    if (btnThisWeek) {
+      btnThisWeek.onclick = () => {
+        const now = new Date();
+        this.calendarYear = now.getFullYear();
+        this.calendarMonth = now.getMonth();
+        setMultiPreset(this.getWeekDates(0));
+      };
+    }
+
+    const btnPrevWeek = document.getElementById('btn-preset-prev-week');
+    if (btnPrevWeek) {
+      btnPrevWeek.onclick = () => {
+        const prevWeek = this.getWeekDates(-1);
+        const [y, m] = prevWeek[0].split('-');
+        this.calendarYear = Number(y);
+        this.calendarMonth = Number(m) - 1;
+        setMultiPreset(prevWeek);
+      };
+    }
+
+    const btnLast7 = document.getElementById('btn-preset-last7');
+    if (btnLast7) {
+      btnLast7.onclick = () => {
+        const now = new Date();
+        this.calendarYear = now.getFullYear();
+        this.calendarMonth = now.getMonth();
+        setMultiPreset(this.getLastNDaysDates(7));
+      };
+    }
+
+    const btnMonth = document.getElementById('btn-preset-month');
+    if (btnMonth) {
+      btnMonth.onclick = () => {
+        setMultiPreset(this.getMonthDates(this.calendarYear, this.calendarMonth));
+      };
+    }
+
+    const btnWithSales = document.getElementById('btn-preset-with-sales');
+    if (btnWithSales) {
+      btnWithSales.onclick = () => {
+        const salesByDate = store.getSalesSummaryByDate();
+        const monthDates = this.getMonthDates(this.calendarYear, this.calendarMonth)
+          .filter(d => salesByDate[d] && salesByDate[d].count > 0);
+        setMultiPreset(monthDates);
+      };
+    }
+
+    const btnClear = document.getElementById('btn-preset-clear');
+    if (btnClear) {
+      btnClear.onclick = () => setMultiPreset([]);
+    }
+
+    const btnCalPrev = document.getElementById('btn-cal-prev-month');
+    if (btnCalPrev) {
+      btnCalPrev.onclick = () => {
+        if (this.calendarMonth === 0) {
+          this.calendarMonth = 11;
+          this.calendarYear -= 1;
+        } else {
+          this.calendarMonth -= 1;
+        }
+        store.playTapSound();
+        this.render();
+      };
+    }
+
+    const btnCalNext = document.getElementById('btn-cal-next-month');
+    if (btnCalNext) {
+      btnCalNext.onclick = () => {
+        if (this.calendarMonth === 11) {
+          this.calendarMonth = 0;
+          this.calendarYear += 1;
+        } else {
+          this.calendarMonth += 1;
+        }
+        store.playTapSound();
+        this.render();
+      };
+    }
+
     // WhatsApp Report Actions
+    const getReportText = () => store.generateWhatsAppSummary(
+      this.cajaMode === 'multi' ? this.selectedDates : store.state.selectedDate
+    );
+
     const btnCopy = document.getElementById('btn-copy-whatsapp');
     if (btnCopy) {
       btnCopy.onclick = async () => {
-        const text = store.generateWhatsAppSummary(store.state.selectedDate);
+        const text = getReportText();
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
             await navigator.clipboard.writeText(text);
@@ -1328,7 +1682,7 @@ ${summaryText}
     const btnSend = document.getElementById('btn-send-whatsapp');
     if (btnSend) {
       btnSend.onclick = () => {
-        const text = store.generateWhatsAppSummary(store.state.selectedDate);
+        const text = getReportText();
         const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
         window.open(url, '_blank');
       };

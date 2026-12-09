@@ -634,7 +634,13 @@ class Store {
   }
 
   getDailyMetrics(dateStr = this.state.selectedDate) {
-    const salesForDay = this.state.sales.filter(s => s.dateStr === dateStr && s.status !== 'cancelled');
+    return this.getMetricsForDates([dateStr]);
+  }
+
+  getMetricsForDates(datesInput = []) {
+    const uniqueDates = Array.from(new Set((datesInput || []).filter(Boolean))).sort();
+    const dateSet = new Set(uniqueDates);
+    const filteredSales = this.state.sales.filter(s => dateSet.has(s.dateStr) && s.status !== 'cancelled');
 
     let totalSold = 0;
     let netProfit = 0;
@@ -652,7 +658,20 @@ class Store {
       };
     }
 
-    for (const sale of salesForDay) {
+    const dailyMap = {};
+    for (const d of uniqueDates) {
+      dailyMap[d] = {
+        dateStr: d,
+        totalSold: 0,
+        netProfit: 0,
+        totalUnits: 0,
+        salesCount: 0,
+        cashInDrawer: 0,
+        deunaTransfer: 0
+      };
+    }
+
+    for (const sale of filteredSales) {
       totalSold += sale.total;
       netProfit += sale.profit;
       totalUnits += sale.totalUnits || 0;
@@ -663,37 +682,96 @@ class Store {
         sellerBreakdown[sale.sellerId].count += 1;
       }
 
-      if (sale.paymentMethod === 'deuna' || sale.paymentMethod === 'transferencia') {
+      const isDeuna = sale.paymentMethod === 'deuna' || sale.paymentMethod === 'transferencia';
+      if (isDeuna) {
         deunaTransfer += sale.total;
       } else {
         cashInDrawer += sale.total;
       }
+
+      if (dailyMap[sale.dateStr]) {
+        dailyMap[sale.dateStr].totalSold += sale.total;
+        dailyMap[sale.dateStr].netProfit += sale.profit;
+        dailyMap[sale.dateStr].totalUnits += sale.totalUnits || 0;
+        dailyMap[sale.dateStr].salesCount += 1;
+        if (isDeuna) {
+          dailyMap[sale.dateStr].deunaTransfer += sale.total;
+        } else {
+          dailyMap[sale.dateStr].cashInDrawer += sale.total;
+        }
+      }
     }
 
+    const dailyBreakdown = uniqueDates.map(d => ({
+      ...dailyMap[d],
+      totalSold: Number(dailyMap[d].totalSold.toFixed(2)),
+      netProfit: Number(dailyMap[d].netProfit.toFixed(2)),
+      cashInDrawer: Number(dailyMap[d].cashInDrawer.toFixed(2)),
+      deunaTransfer: Number(dailyMap[d].deunaTransfer.toFixed(2))
+    }));
+
     return {
-      dateStr,
-      salesCount: salesForDay.length,
+      dateStr: uniqueDates[0] || this.state.selectedDate,
+      dates: uniqueDates,
+      daysCount: uniqueDates.length,
+      salesCount: filteredSales.length,
       totalSold: Number(totalSold.toFixed(2)),
       netProfit: Number(netProfit.toFixed(2)),
       totalUnits,
       cashInDrawer: Number(cashInDrawer.toFixed(2)),
       deunaTransfer: Number(deunaTransfer.toFixed(2)),
       sellerBreakdown,
-      salesList: salesForDay
+      dailyBreakdown,
+      salesList: filteredSales
     };
   }
 
-  generateWhatsAppSummary(dateStr = this.state.selectedDate) {
-    const metrics = this.getDailyMetrics(dateStr);
+  getSalesSummaryByDate() {
+    const map = {};
+    for (const sale of this.state.sales) {
+      if (sale.status === 'cancelled' || !sale.dateStr) continue;
+      if (!map[sale.dateStr]) {
+        map[sale.dateStr] = { totalSold: 0, netProfit: 0, totalUnits: 0, count: 0 };
+      }
+      map[sale.dateStr].totalSold += sale.total;
+      map[sale.dateStr].netProfit += sale.profit;
+      map[sale.dateStr].totalUnits += sale.totalUnits || 0;
+      map[sale.dateStr].count += 1;
+    }
+    return map;
+  }
+
+  formatDateLabel(dateStr, includeYear = true) {
+    const [y, m, d] = dateStr.split('-');
+    const dateObj = new Date(Number(y), Number(m) - 1, Number(d), 12, 0, 0);
+    const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    const fullDayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+    return includeYear
+      ? `${fullDayNames[dateObj.getDay()]} ${d}/${m}/${y}`
+      : `${dayNames[dateObj.getDay()]} ${d}/${m}`;
+  }
+
+  generateWhatsAppSummary(datesOrDateStr = this.state.selectedDate) {
+    const isArray = Array.isArray(datesOrDateStr);
+    const dates = isArray ? Array.from(new Set(datesOrDateStr.filter(Boolean))).sort() : [datesOrDateStr];
+    const isMulti = isArray && dates.length !== 1;
+    const metrics = this.getMetricsForDates(dates);
     const lowStockProducts = this.state.products.filter(p => p.stock <= (p.minStockAlert || 10));
 
-    const [y, m, d] = dateStr.split('-');
-    const dateObj = new Date(Number(y), Number(m) - 1, Number(d));
-    const dayNames = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-    const formattedDate = `${dayNames[dateObj.getDay()]} ${d}/${m}/${y}`;
+    let text = isMulti
+      ? `🍺 *CERVEZAS APP - RESUMEN DE CUENTAS*\n`
+      : `🍺 *CERVEZAS APP - CUADRE DEL DÍA*\n`;
 
-    let text = `🍺 *CERVEZAS APP - CUADRE DEL DÍA*\n`;
-    text += `📅 *Fecha:* ${formattedDate}\n`;
+    if (dates.length === 1) {
+      text += `📅 *Fecha:* ${this.formatDateLabel(dates[0], true)}\n`;
+    } else if (dates.length > 1) {
+      const firstLabel = this.formatDateLabel(dates[0], false);
+      const lastLabel = this.formatDateLabel(dates[dates.length - 1], false);
+      text += `📅 *Período:* ${firstLabel} al ${lastLabel} (${dates.length} días marcados)\n`;
+    } else {
+      text += `📅 *Período:* Sin días seleccionados\n`;
+    }
+
     text += `🏪 *Tienda:* Registro Principal\n`;
     text += `━━━━━━━━━━━━━━━━━━━━━━\n`;
     text += `💰 *TOTAL VENDIDO:* ${this.formatCurrency(metrics.totalSold)}\n`;
@@ -703,6 +781,17 @@ class Store {
     text += `💵 *CUADRE DE CAJA:*\n`;
     text += `• 💵 *Efectivo en Cajón:* ${this.formatCurrency(metrics.cashInDrawer)}\n`;
     text += `• 📲 *Deuna / Transfer:* ${this.formatCurrency(metrics.deunaTransfer)}\n`;
+
+    if (isMulti && metrics.dailyBreakdown.some(d => d.salesCount > 0)) {
+      text += `━━━━━━━━━━━━━━━━━━━━━━\n`;
+      text += `📆 *DETALLE POR DÍA CONTABILIZADO:*\n`;
+      for (const day of metrics.dailyBreakdown) {
+        if (day.salesCount > 0) {
+          text += `• *${this.formatDateLabel(day.dateStr, false)}:* ${this.formatCurrency(day.totalSold)} (${day.totalUnits} un. • Gan: ${this.formatCurrency(day.netProfit)})\n`;
+        }
+      }
+    }
+
     text += `━━━━━━━━━━━━━━━━━━━━━━\n`;
     text += `👥 *VENTAS POR VENDEDOR:*\n`;
 
@@ -722,7 +811,7 @@ class Store {
     }
 
     text += `━━━━━━━━━━━━━━━━━━━━━━\n`;
-    text += `✅ *Reporte generado automáticamente desde Control Birras PWA*`;
+    text += `✅ *Reporte generado automáticamente desde Cervezas app*`;
 
     return text;
   }
