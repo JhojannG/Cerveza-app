@@ -260,7 +260,7 @@ class AppController {
   // TAB 1: VENDER (Catálogo limpio con selector de presentación)
   // ========================================================
   renderVenderTab() {
-    const products = store.state.products;
+    const products = store.getProductsSortedBySales();
     const currentSellerId = store.state.currentSeller;
     const cart = store.state.cart;
 
@@ -307,7 +307,7 @@ class AppController {
             <h2 class="text-sm uppercase font-black tracking-wider text-slate-300 flex items-center gap-1.5">
               <span>🍺</span> CERVEZAS DISPONIBLES
             </h2>
-            <span class="text-xs text-amber-400 font-bold">Toca para sumar unidades</span>
+            <span class="text-xs text-amber-400 font-bold">🔥 Más vendidos primero</span>
           </div>
 
           <div class="grid grid-cols-2 gap-3.5">

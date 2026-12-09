@@ -741,6 +741,29 @@ class Store {
     return map;
   }
 
+  getProductSalesCounts() {
+    const counts = {};
+    for (const sale of this.state.sales) {
+      if (sale.status === 'cancelled' || !Array.isArray(sale.items)) continue;
+      for (const item of sale.items) {
+        if (!item.productId) continue;
+        const units = Number(item.totalUnits ?? item.quantity ?? 1) || 0;
+        counts[item.productId] = (counts[item.productId] || 0) + units;
+      }
+    }
+    return counts;
+  }
+
+  getProductsSortedBySales() {
+    const counts = this.getProductSalesCounts();
+    const originalIndex = new Map(this.state.products.map((p, idx) => [p.id, idx]));
+    return [...this.state.products].sort((a, b) => {
+      const diff = (counts[b.id] || 0) - (counts[a.id] || 0);
+      if (diff !== 0) return diff;
+      return (originalIndex.get(a.id) ?? 0) - (originalIndex.get(b.id) ?? 0);
+    });
+  }
+
   formatDateLabel(dateStr, includeYear = true) {
     const [y, m, d] = dateStr.split('-');
     const dateObj = new Date(Number(y), Number(m) - 1, Number(d), 12, 0, 0);
