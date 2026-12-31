@@ -45,15 +45,19 @@ class Store {
       soundEnabled: localStorage.getItem('cb_sound') !== 'false'
     };
 
-    // Ensure state.products has official updated cost prices and presentations
+    // Fill only missing defaults so user-edited prices/costs are never overwritten
     if (this.state.products && Array.isArray(this.state.products)) {
       INITIAL_PRODUCTS.forEach(initP => {
         const existing = this.state.products.find(p => p.id === initP.id);
         if (existing) {
-          existing.costPrice = initP.costPrice;
-          existing.volume = initP.volume;
-          existing.image = initP.image;
-          existing.presentations = initP.presentations;
+          if (existing.costPrice === undefined || existing.costPrice === null) {
+            existing.costPrice = initP.costPrice;
+          }
+          if (!existing.volume) existing.volume = initP.volume;
+          if (!existing.image) existing.image = initP.image;
+          if (!Array.isArray(existing.presentations) || existing.presentations.length === 0) {
+            existing.presentations = JSON.parse(JSON.stringify(initP.presentations));
+          }
         } else {
           // Add official product if missing
           this.state.products.push(JSON.parse(JSON.stringify(initP)));
@@ -633,6 +637,50 @@ class Store {
     return true;
   }
 
+  updateProductPrices(productId, { costPrice, presentations }) {
+    const prodIndex = this.state.products.findIndex(p => p.id === productId);
+    if (prodIndex === -1) return null;
+
+    const product = this.state.products[prodIndex];
+    const cleanCost = Number(Math.max(0, parseFloat(costPrice) || 0).toFixed(2));
+    const cleanPresentations = (product.presentations || []).map(pres => {
+      const updated = (presentations || []).find(up => up.id === pres.id);
+      if (!updated) return pres;
+      return {
+        ...pres,
+        price: Number(Math.max(0, parseFloat(updated.price) || 0).toFixed(2))
+      };
+    });
+
+    const updatedProduct = {
+      ...product,
+      costPrice: cleanCost,
+      presentations: cleanPresentations,
+      priceUpdatedAt: Date.now()
+    };
+
+    const updatedProducts = [...this.state.products];
+    updatedProducts[prodIndex] = updatedProduct;
+    this.state.products = updatedProducts;
+
+    // Keep any matching items in active cart aligned with the updated selling price
+    this.state.cart = this.state.cart.map(cartItem => {
+      if (cartItem.productId !== productId) return cartItem;
+      const matchedPres = cleanPresentations.find(p => p.id === cartItem.presentationId);
+      if (!matchedPres) return cartItem;
+      return {
+        ...cartItem,
+        price: matchedPres.price
+      };
+    });
+
+    this.playSaleSuccessSound();
+    this.notify();
+    this.syncDocToFirestore('inventory', updatedProduct);
+
+    return updatedProduct;
+  }
+
   getDailyMetrics(dateStr = this.state.selectedDate) {
     return this.getMetricsForDates([dateStr]);
   }
@@ -880,15 +928,24 @@ class Store {
         if (!snapshot.empty) {
           const cloudProducts = [];
           snapshot.forEach(docSnap => cloudProducts.push(docSnap.data()));
-          // Sort strictly in catalog order
+          // Sort strictly in catalog order (custom products after official catalog)
           const idOrder = INITIAL_PRODUCTS.map(p => p.id);
-          cloudProducts.sort((a, b) => idOrder.indexOf(a.id) - idOrder.indexOf(b.id));
+          cloudProducts.sort((a, b) => {
+            const posA = idOrder.indexOf(a.id);
+            const posB = idOrder.indexOf(b.id);
+            return (posA === -1 ? 999 : posA) - (posB === -1 ? 999 : posB);
+          });
 
-          // Ensure costPrices reflect official rates
+          // Fill only missing costPrice / presentations from defaults without overwriting user edits
           cloudProducts.forEach(cp => {
             const initP = INITIAL_PRODUCTS.find(p => p.id === cp.id);
-            if (initP && (!cp.costPrice || cp.costPrice !== initP.costPrice)) {
-              cp.costPrice = initP.costPrice;
+            if (initP) {
+              if (cp.costPrice === undefined || cp.costPrice === null) {
+                cp.costPrice = initP.costPrice;
+              }
+              if (!Array.isArray(cp.presentations) || cp.presentations.length === 0) {
+                cp.presentations = JSON.parse(JSON.stringify(initP.presentations));
+              }
             }
           });
 

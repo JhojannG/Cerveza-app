@@ -1787,9 +1787,9 @@ ${summaryText}
 
               return `
                 <div class="p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-2.5">
-                  <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-3">
-                      <div class="w-12 h-12 bg-slate-950 rounded-xl overflow-hidden flex items-center justify-center p-1 border border-slate-800">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <div class="w-12 h-12 bg-slate-950 rounded-xl overflow-hidden flex items-center justify-center p-1 border border-slate-800 shrink-0">
                         ${prod.image ? `
                           <img src="${prod.image}" alt="${prod.name}" class="w-full h-full object-contain" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
                           <span class="text-2xl hidden">${prod.icon || '🍺'}</span>
@@ -1797,39 +1797,21 @@ ${summaryText}
                           <span class="text-2xl">${prod.icon || '🍺'}</span>
                         `}
                       </div>
-                      <div>
-                        <div class="font-extrabold text-white text-sm">${prod.name}</div>
-                        <div class="text-xs text-slate-400">${prod.volume} • Costo unitario: ${store.formatCurrency(prod.costPrice)}</div>
+                      <div class="min-w-0">
+                        <div class="font-extrabold text-white text-sm truncate">${prod.name}</div>
+                        <div class="text-xs text-slate-400">${prod.volume} • Costo: <strong class="text-slate-200">${store.formatCurrency(prod.costPrice)}</strong></div>
                       </div>
                     </div>
 
-                    <div class="flex items-center gap-2">
-                      <span class="text-xs font-black px-2.5 py-1 rounded-xl ${
-                        isCritical 
-                          ? 'bg-red-500 text-white stock-alert shadow-md' 
-                          : isLow 
-                            ? 'bg-amber-500 text-slate-950 font-black' 
-                            : 'bg-slate-800 text-emerald-400 border border-slate-700'
-                      }">
-                        ${prod.stock} un.
-                      </span>
-                      <button 
-                        data-adjust-stock="${prod.id}"
-                        class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-400 text-xs font-bold rounded-xl border border-slate-700 touch-press"
-                      >
-                        ⚖️ Ajustar
-                      </button>
-                      ${prod.isCustom ? `
-                        <button 
-                          data-delete-product="${prod.id}"
-                          data-name="${prod.name}"
-                          class="btn-delete-product px-2 py-1.5 bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-bold rounded-xl border border-red-500/30 touch-press"
-                          title="Eliminar producto"
-                        >
-                          🗑️
-                        </button>
-                      ` : ''}
-                    </div>
+                    <span class="text-xs font-black px-2.5 py-1 rounded-xl shrink-0 ${
+                      isCritical 
+                        ? 'bg-red-500 text-white stock-alert shadow-md' 
+                        : isLow 
+                          ? 'bg-amber-500 text-slate-950 font-black' 
+                          : 'bg-slate-800 text-emerald-400 border border-slate-700'
+                    }">
+                      ${prod.stock} un.
+                    </span>
                   </div>
 
                   <!-- Presentations Pills -->
@@ -1839,6 +1821,32 @@ ${summaryText}
                         ${pres.name}: <strong class="text-amber-400 font-black">${store.formatCurrency(pres.price)}</strong>
                       </span>
                     `).join('')}
+                  </div>
+
+                  <!-- Action Buttons -->
+                  <div class="flex items-center justify-end gap-2 pt-0.5">
+                    <button 
+                      data-edit-prices="${prod.id}"
+                      class="flex-1 py-2 px-3 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-black rounded-xl border border-emerald-500/30 touch-press flex items-center justify-center gap-1.5"
+                    >
+                      <span>💲</span> Editar Precios / Costo
+                    </button>
+                    <button 
+                      data-adjust-stock="${prod.id}"
+                      class="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-amber-400 text-xs font-bold rounded-xl border border-slate-700 touch-press flex items-center justify-center gap-1"
+                    >
+                      <span>⚖️</span> Stock
+                    </button>
+                    ${prod.isCustom ? `
+                      <button 
+                        data-delete-product="${prod.id}"
+                        data-name="${prod.name}"
+                        class="btn-delete-product px-2.5 py-2 bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-bold rounded-xl border border-red-500/30 touch-press"
+                        title="Eliminar producto"
+                      >
+                        🗑️
+                      </button>
+                    ` : ''}
                   </div>
                 </div>
               `;
@@ -1895,6 +1903,13 @@ ${summaryText}
     if (btnIncome) {
       btnIncome.onclick = () => this.showIncomeModal();
     }
+
+    document.querySelectorAll('button[data-edit-prices]').forEach(btn => {
+      btn.onclick = () => {
+        const prodId = btn.getAttribute('data-edit-prices');
+        this.showEditPricesModal(prodId);
+      };
+    });
 
     document.querySelectorAll('button[data-adjust-stock]').forEach(btn => {
       btn.onclick = () => {
@@ -2560,6 +2575,183 @@ ${summaryText}
         this.showToast('Stock ajustado');
         closeModal();
         this.render();
+      };
+    }
+  }
+
+  // --- Modal: Editar Precios de Venta y Costo ---
+  showEditPricesModal(productId) {
+    const product = store.state.products.find(p => p.id === productId);
+    if (!product) return;
+
+    const modalContainer = document.getElementById('modal-container');
+    if (!modalContainer) return;
+
+    const presentations = product.presentations || [];
+
+    modalContainer.innerHTML = `
+      <div class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-end sm:items-center justify-center p-3">
+        <div id="edit-prices-backdrop" class="fixed inset-0"></div>
+        <div class="relative z-10 ios-blur rounded-3xl border border-slate-700 w-full max-w-md p-5 shadow-2xl modal-enter max-h-[90vh] overflow-y-auto no-scrollbar space-y-4">
+          <!-- Header -->
+          <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-11 h-11 bg-slate-950 rounded-xl overflow-hidden flex items-center justify-center p-1 border border-slate-800 shrink-0">
+                ${product.image ? `
+                  <img src="${product.image}" alt="${product.name}" class="w-full h-full object-contain" />
+                ` : `
+                  <span class="text-2xl">${product.icon || '🍺'}</span>
+                `}
+              </div>
+              <div class="min-w-0">
+                <h3 class="font-black text-white text-base truncate">Actualizar Precios</h3>
+                <p class="text-xs text-amber-400 font-bold truncate">${product.name} • ${product.volume}</p>
+              </div>
+            </div>
+            <button id="btn-close-prices-modal" class="text-slate-400 hover:text-white p-2 rounded-full bg-slate-800 text-sm touch-press">
+              ✕
+            </button>
+          </div>
+
+          <form id="form-edit-prices" class="space-y-4">
+            <!-- Costo Unitario -->
+            <div class="p-3.5 rounded-2xl bg-slate-950/80 border border-amber-500/40 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label class="text-xs font-black text-amber-400 uppercase tracking-wide">
+                  🏷️ COSTO UNITARIO (PARA TI):
+                </label>
+                <span class="text-[10px] text-slate-400">Por 1 unidad</span>
+              </div>
+              <div class="relative">
+                <span class="absolute left-3.5 top-2.5 text-base text-slate-400 font-black">$</span>
+                <input 
+                  type="number" 
+                  step="0.01" 
+                  min="0"
+                  id="inp-edit-cost" 
+                  value="${Number(product.costPrice || 0).toFixed(2)}"
+                  required
+                  class="w-full bg-slate-900 border-2 border-amber-500/50 rounded-xl pl-8 pr-4 py-2.5 text-lg font-black text-white focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <p class="text-[11px] text-slate-400">Sirve para calcular tu ganancia neta real y el valor de inventario.</p>
+            </div>
+
+            <!-- Precios al Público por Presentación -->
+            <div class="space-y-2.5">
+              <div class="text-xs font-black text-emerald-400 uppercase tracking-wide px-1">
+                💲 PRECIOS DE VENTA AL PÚBLICO:
+              </div>
+
+              ${presentations.map(pres => {
+                const units = pres.units || 1;
+                const costForPack = (Number(product.costPrice || 0) * units);
+                const profit = Number(pres.price || 0) - costForPack;
+                return `
+                  <div class="p-3 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs font-black text-white flex items-center gap-1.5">
+                        <span>${pres.icon || '🍺'}</span>
+                        <span>${pres.name}</span>
+                        <span class="text-[10px] text-slate-400 font-bold">(${units} ${units === 1 ? 'un.' : 'un.'})</span>
+                      </span>
+                      <span 
+                        data-profit-for="${pres.id}" 
+                        class="text-[11px] font-black ${profit >= 0 ? 'text-emerald-400' : 'text-red-400'}"
+                      >
+                        Ganancia: ${profit >= 0 ? '+' : ''}${store.formatCurrency(profit)}
+                      </span>
+                    </div>
+
+                    <div class="relative">
+                      <span class="absolute left-3.5 top-2.5 text-base text-slate-400 font-black">$</span>
+                      <input 
+                        type="number" 
+                        step="0.01" 
+                        min="0.01"
+                        data-pres-price="${pres.id}"
+                        data-pres-units="${units}"
+                        value="${Number(pres.price || 0).toFixed(2)}"
+                        required
+                        class="w-full bg-slate-950 border border-emerald-500/40 rounded-xl pl-8 pr-4 py-2 text-base font-black text-white focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <!-- Buttons -->
+            <div class="pt-2 border-t border-slate-800 flex gap-2">
+              <button type="button" id="btn-cancel-prices" class="w-1/3 py-3 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold touch-press">
+                Cancelar
+              </button>
+              <button type="submit" id="btn-save-prices" class="w-2/3 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 text-sm font-black shadow-lg touch-press glow-emerald">
+                💾 GUARDAR PRECIOS
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+
+    const closeModal = () => { modalContainer.innerHTML = ''; };
+    document.getElementById('btn-close-prices-modal')?.addEventListener('click', closeModal);
+    document.getElementById('btn-cancel-prices')?.addEventListener('click', closeModal);
+    document.getElementById('edit-prices-backdrop')?.addEventListener('click', closeModal);
+
+    const inpCost = document.getElementById('inp-edit-cost');
+    const presInputs = modalContainer.querySelectorAll('input[data-pres-price]');
+
+    const refreshMargins = () => {
+      const unitCost = parseFloat(inpCost?.value) || 0;
+      presInputs.forEach(inp => {
+        const presId = inp.getAttribute('data-pres-price');
+        const units = parseInt(inp.getAttribute('data-pres-units'), 10) || 1;
+        const sellPrice = parseFloat(inp.value) || 0;
+        const profit = sellPrice - (unitCost * units);
+        const label = modalContainer.querySelector(`[data-profit-for="${presId}"]`);
+        if (label) {
+          label.innerText = `Ganancia: ${profit >= 0 ? '+' : ''}${store.formatCurrency(profit)}`;
+          label.className = `text-[11px] font-black ${profit >= 0 ? 'text-emerald-400' : 'text-red-400'}`;
+        }
+      });
+    };
+
+    if (inpCost) inpCost.oninput = refreshMargins;
+    presInputs.forEach(inp => { inp.oninput = refreshMargins; });
+
+    const form = document.getElementById('form-edit-prices');
+    if (form) {
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const newCost = parseFloat(inpCost?.value);
+        if (isNaN(newCost) || newCost < 0) {
+          alert('Por favor ingresa un costo unitario válido.');
+          return;
+        }
+
+        const updatedPresentations = [];
+        for (const inp of presInputs) {
+          const presId = inp.getAttribute('data-pres-price');
+          const priceVal = parseFloat(inp.value);
+          if (isNaN(priceVal) || priceVal <= 0) {
+            alert('Todos los precios de venta deben ser mayores a $0.00.');
+            return;
+          }
+          updatedPresentations.push({ id: presId, price: priceVal });
+        }
+
+        const updated = store.updateProductPrices(productId, {
+          costPrice: newCost,
+          presentations: updatedPresentations
+        });
+
+        if (updated) {
+          closeModal();
+          this.showToast(`💲 Precios de "${updated.name}" actualizados`);
+          this.render();
+        }
       };
     }
   }
